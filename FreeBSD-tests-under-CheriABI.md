@@ -32,7 +32,7 @@
 | libc.locale.mbrtoc16_test.mbrtoc16_iso_8859_15_test | ? | Failing |
 | libc.locale.mbrtoc16_test.mbrtoc16_iso_8859_1_test | ? | Failing |
 | libc.locale.mbrtoc16_test.mbrtoc16_utf_8_test | ? | Failing |
-| libc.locale.mbtowc_test.mbtowc | ? | Failing |
+| libc.locale.mbtowc_test.mbtowc | ? | Fixed in 92bb865 |
 | libc.regex.exhaust_test.regcomp_too_big | Failing | Failing |
 | libc.regex.regex_att_test.repetition | ? | Failing |
 | libc.regex.regex_test.complex | ? | Failing |
