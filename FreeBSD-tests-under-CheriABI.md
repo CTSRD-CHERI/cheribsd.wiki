@@ -27,7 +27,7 @@
 | libc.c063.fchownat_test.fchownat_fd | ? | Failing |
 | libc.c063.fchownat_test.fchownat_fderr3 | ? | Failing |
 | libc.c063.fchownat_test.fchownat_fdlink | ? | Failing |
-| libc.gen.ftok_test.ftok_link | ? | Failing |
+| libc.gen.ftok_test.ftok_link | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
 | libc.locale.mbrtoc16_test.mbrtoc16_c_locale_test | ? | Failing |
 | libc.locale.mbrtoc16_test.mbrtoc16_iso_8859_15_test | ? | Failing |
 | libc.locale.mbrtoc16_test.mbrtoc16_iso_8859_1_test | ? | Failing |
@@ -40,9 +40,9 @@
 | libc.setjmp.setjmp_test.sigsetjmp_save | ? | Failing |
 | libc.setjmp.threadjmp_test.setjmp | ? | Failing |
 | libc.setjmp.threadjmp_test.sigsetjmp_save | ? | Failing |
-| libc.stdio.fopen_test.fdopen_close | ? | Failing |
-| libc.stdio.fopen_test.fdopen_err | ? | Failing |
-| libc.stdio.fopen_test.fdopen_seek | ? | Failing |
+| libc.stdio.fopen_test.fdopen_close | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.stdio.fopen_test.fdopen_err | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.stdio.fopen_test.fdopen_seek | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
 | libc.stdio.printfloat_test.decimal_rounding | Failing | Failing |
 | libc.stdio.scanfloat_test.rounding_tests | Failing | Failing |
 | libc.stdio.scanfloat_test.strtod | Failing | Failing |
@@ -52,23 +52,23 @@
 | lib.libc.stdlib.cxa_thread_atexit_test.cxx__thread_local_before | Failing | Passing? |
 | libc.stdlib.posix_memalign_test.posix_memalign_basic | ? | Failing |
 | libc.string.wcscoll_test.strcoll_vs_strxfrm | Failing | Failing |
-| libc.string.wcsnlen_test.foo | ? | Failing |
-| libc.string.wcsnlen_test.glorp | ? | Failing |
-| libc.string.wcsnlen_test.nul | ? | Failing |
-| libc.sys.access_test.access_access | ? | Failing |
+| libc.string.wcsnlen_test.foo | ? | [Fixed in 5f44eb0](https://github.com/CTSRD-CHERI/cheribsd/commit/5f44eb0) |
+| libc.string.wcsnlen_test.glorp | ? | [Fixed in 5f44eb0](https://github.com/CTSRD-CHERI/cheribsd/commit/5f44eb0) |
+| libc.string.wcsnlen_test.nul | ? | [Fixed in 5f44eb0](https://github.com/CTSRD-CHERI/cheribsd/commit/5f44eb0) |
+| libc.sys.access_test.access_access | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
 | libc.sys.getcontext_test.setcontext_link | ? | Failing |
 | lib.libc.sys.mincore_test.mincore_resid | Failing | Passing? |
-| libc.sys.mprotect_test.mprotect_access | ? | Failing |
-| libc.sys.msgget_test.msgget_limit | ? | Failing |
+| libc.sys.mprotect_test.mprotect_access | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.msgget_test.msgget_limit | ? | [Fixed in 64c25d8](https://github.com/CTSRD-CHERI/cheribsd/commit/64c25d8) |
 | libc.sys.msgget_test.msgget_mode | ? | Failing |
-| libc.sys.stat_test.stat_chflags | ? | Failing |
-| libc.sys.stat_test.stat_mtime | ? | Failing |
-| libc.sys.stat_test.stat_perm | ? | Failing |
-| libc.sys.stat_test.stat_size | ? | Failing |
-| libc.sys.stat_test.stat_symlink | ? | Failing |
-| libc.sys.write_test.write_err | ? | Failing |
-| libc.sys.write_test.write_pos | ? | Failing |
-| libc.sys.write_test.write_ret | ? | Failing |
+| libc.sys.stat_test.stat_chflags | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.stat_test.stat_mtime | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.stat_test.stat_perm | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.stat_test.stat_size | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.stat_test.stat_symlink | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.write_test.write_err | ? | [Partially fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.write_test.write_pos | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
+| libc.sys.write_test.write_ret | ? | [Fixed in 8665919](https://github.com/CTSRD-CHERI/cheribsd/commit/8665919) |
 | libcrypt.crypt_test.crypt_salts | ? | Failing |
 | libthr.cond_test.cond_timedwait_race | ? | Failing |
 | libthr.condwait_test.cond_wait_mono | ? | Failing |
