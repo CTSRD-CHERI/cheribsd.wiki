@@ -62,10 +62,13 @@ The basic flow is this:
 Despite the seeming simplicity, there're a number of options for an
 implementation!
 
-* When revoking, it would be good to have as few capabilities within dead
-  regions of memory as possible, so it may make sense to zero upon
-  ``free()``, even though the application has access and could unzero it (by
-  mistake or maliciously).
+* When revoking, it would be good to have as few capabilities, and
+  especially *pages* with capabilities, within dead regions of memory as
+  possible, so it may make sense to zero upon ``free()``, even though the
+  application has access and could unzero it (by mistake or maliciously).
+  Otherwise, the revoker will be visiting pages and cachelines that are
+  certain to be zeroed anyway by the time addresses are reissued to the
+  application.
 
 * Despite that we only promise to catch use-after-reallocation, we might
   want to catch UAF, too.  While we could ``munmap()``, we're hoping to have
@@ -198,6 +201,22 @@ threshold for distinguishing between "large" and "small" allocations when
 trading off between ``caprev_shadow_nomap_set`` and ``MPROT_QUARANTINE``.
 The exact cross-over point has yet to be measured.
 
+A little about the mechanism is probably in order.  We intend that the
+allocator can, rather than calling ``caprev_shadow_nomap_set`` (or the
+``_raw`` variant) for large regions, instead call
+``mprotect(MPROT_QUARANTINE)`` on the region in question.  This will remove
+all pages within the indicated region from the process's address space and
+(atomically) convert it to the equivalent of a ``MAP_GUARD`` region:
+impossible to back with pages and not reusable as address space for later
+(unhinted) ``mmap()`` calls.  The kernel, internally, has a *coarse-grained*
+revocation bitmap, at one bit per page, that the revoker also tests during
+revocation scans; these pages will have their shadow set.
+
+After revocation (so that the coarse bitmap is accurate), but before
+returning to userland, the kernel can quickly iterate all such regions and
+clear their bitmaps and revert the address space regions to anonymous
+memory.
+
 Coalescing in Quarantine
 ------------------------
 
@@ -232,6 +251,21 @@ reuse, the second queue (of large objects) is drained in order (i.e.,
 least-recently-coalesced large allocations are staged first) until the
 policy believes that quarantine will be below threshold.  If that fails to
 satiate the policy, the first queue is drained in order.
+
+We assume that whatever interlocking protects the quarantine coalescing
+metadata structures can be extended to cover staging to the bitmap.  That
+is, only one thread will attempt to stage a *coalesced* collection of
+allocations to the bitmap.  Allocators should avail themselves of the "raw"
+interface in ``libcheri_caprevoke``.  To eliminate concerns of
+representability of coalesced regions as capabilities, this raw interface
+acts directly on raw ``vaddr_t`` cursors into the heap; ``heap_start``
+points at the first byte of the region and ``heap_end`` the last::
+
+  caprev_shadow_nomap_set_raw(arena_shadow, heap_start, heap_end);
+  caprev_shadow_nomap_clear_raw(arena_shadow, heap_start, heap_end);
+
+``caprev_shadow_nomap_set_raw`` returns ``void`` as it cannot fail (except
+to crash if improperly invoked).
 
 Single-pass Revocation
 ======================
@@ -354,6 +388,19 @@ maximize the work we can piggy-back off other revocations.  It's also
 advantageous to not ask too often, as asking involves a system call and
 interlocking within the revocation subsystem.
 
+Epochs and MADV_QUARANTINE
+--------------------------
+
+Upon marking a region of the address space as ``MADV_QUARANTINE``'d, the
+kernel should obtain the (inerlocked!) epoch counter at the end of its
+operation (i.e., just before returning to userland) and mark the region with
+this value.
+
+When the revoker encounters a ``MADV_QUARANTINE``'d region whose epoch is
+sufficiently far in the past that this pass clears it, it may, *after*
+finishing this pass and before advancing the epoch clock, then reset the
+region to being ordinary, anonymous address space.
+
 Multi-pass Revocation
 =====================
 
@@ -425,6 +472,15 @@ call does not fully interlock with any existing revokers, as it might not
 when a sufficient epoch is specified (i.e., ``CAPREVOKE_IGNORE_START`` is
 *not* set) or ``CAPREVOKE_NO_WAIT_OK``, whose purpose is exactly this, is
 given.
+
+Multi-pass and MADV_QUARANTINE
+------------------------------
+
+Resetting ``MADV_QUARANTINE`` regions must happen in a second pass over the
+address space after the "closing" pass: the bitmap must remain intact for
+the duration of the "closing" pass.  Fortunately, this is merely iterating
+the map entries, and so should be quick; if necessary, the map entries can
+be specificially chained together for faster iteration.
 
 So What Are Epochs, Anyway?
 ===========================
