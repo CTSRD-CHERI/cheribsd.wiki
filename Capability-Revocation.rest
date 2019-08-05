@@ -267,6 +267,12 @@ points at the first byte of the region and ``heap_end`` the last::
 ``caprev_shadow_nomap_set_raw`` returns ``void`` as it cannot fail (except
 to crash if improperly invoked).
 
+These raw bitmap-accessing functions do not use atomics internally, as we
+presume that allocators obtain their backing stores in units of whole
+pages, and a 4K page has a 32-byte shadow in the bitmap, which is more
+than sufficient to ensure that each 64-bit word in the bitmap is
+associated with only one allocator.
+
 Single-pass Revocation
 ======================
 
