@@ -276,6 +276,16 @@ associated with only one allocator.
 Single-pass Revocation
 ======================
 
+  .. warning::
+
+     For reasons not yet fully understood, please **do not** use the code
+     fragment in this section; the one immediately below which loops around
+     ``caprevoke`` should work fine.  In particular, we are seeing some
+     strange interactions with revocation and the VM subsystem which seem to
+     get better if we dive back to userland without advancing the epochs.
+     While these are likely bugs in the kernel implementation, we have had
+     success despite them if the looping form of caprevoke is used.
+
 Having filled out the bitmap "form" of requests for revocation, in the
 simplest setting, where only one form of ``caprevoke()`` is used, revocation
 itself may be performed by just calling ::
