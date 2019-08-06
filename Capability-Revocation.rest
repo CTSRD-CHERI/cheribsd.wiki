@@ -289,13 +289,42 @@ to do all the work.
   .. warning::
   
      Importantly, this is only certain to suffice if no other forms of
-     ``caprevoke()`` calls are used (i.e., no other variants of the flag word
-     are given)!  As will hopefully become clear later, we are relying on
-     there being no revocation in progress when we make this call here.
+     ``caprevoke()`` calls are used (i.e., no other variants of the flag
+     word are given anywhere in the program)!  As will hopefully become
+     clear later, we are relying on there being no revocation in progress
+     when we make this call here.
 
 ``caprevoke()`` is a synchronous call: it will not return until revocation
 is finished.  Upon return, ``crst`` contains useful statistics about the
 work done and some "epoch" counters, to which we now turn our attention.
+
+Safety Against Numbers
+----------------------
+
+If it is possible that multiple threads are engaged in revocation, we need
+to defend against the possibility that one was doing so while we were busy
+filling out the bitmap.  Without getting into the details of *why*, it is
+almost surely better to use this code fragment instead of the above in
+anything but test programs::
+
+  struct caprevoke_stats crst;
+  caprevoke_epoch_t start_epoch;
+
+  caprevoke(CAPREVOKE_LAST_PASS
+            | CAPREVOKE_IGNORE_START
+            | CAPREVOKE_NO_WAIT_OK,
+            0, &crst);
+
+  while(__builtin_expect(
+          !caprevoke_epoch_clears(crst->epoch_fini, start_epoch), 0)) {
+    caprevoke(CAPREVOKE_LAST_PASS, start_epoch, &crst);
+  }
+
+In almost all cases, the first ``caprevoke`` is sufficient and the ``while``
+loop does not run its body.  However, if a revocation is now in progress or,
+as we will say later, "an epoch is open", the loop will walk the full
+``caprevoke`` state machine to the desired point, where we can be sure that
+everything we have just written to the bitmap form has been revoked.
 
 Segmented Quarantines
 =====================
