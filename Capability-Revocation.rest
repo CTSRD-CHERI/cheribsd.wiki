@@ -1,11 +1,3 @@
-Hello fellow CheriFree-rs,
-
-I'm sorry that I have not yet produced actual documentation for the
-``caprevoke()`` family of APIs.  In lieu of the real deal, but hopefully more
-useful than the test cases, here's some notes that might help to get
-everyone on the same (virtual) page.  Also hopefully some of this forms the
-basis for what goes in the paper.
-
 Fine Details of Memory's Path Through free()
 ============================================
 
@@ -276,19 +268,9 @@ associated with only one allocator.
 Single-pass Revocation
 ======================
 
-  .. warning::
-
-     For reasons not yet fully understood, please **do not** use the code
-     fragment in this section; the one immediately below which loops around
-     ``caprevoke`` should work fine.  In particular, we are seeing some
-     strange interactions with revocation and the VM subsystem which seem to
-     get better if we dive back to userland without advancing the epochs.
-     While these are likely bugs in the kernel implementation, we have had
-     success despite them if the looping form of caprevoke is used.
-
 Having filled out the bitmap "form" of requests for revocation, in the
 simplest setting, where only one form of ``caprevoke()`` is used, revocation
-itself may be performed by just calling ::
+itself could be performed by just calling ::
 
   struct caprevoke_stats crst;
 
