@@ -286,8 +286,8 @@ Having filled out the bitmap "form" of requests for revocation, revocation
 itself may be performed by the following sequence::
 
   /* Ensure all cores see the ones in bitmap */
-  atomic_thread_fence(memory_order_release);
-
+  atomic_thread_fence(memory_order_acq_rel);
+  /* And ensure that this read definitely happens after the release */
   caprevoke_epoch start_epoch = cri->epoch_enqueue;
 
   while(!caprevoke_epoch_clears(cri->epoch_dequeue, start_epoch)) {
@@ -297,7 +297,7 @@ itself may be performed by the following sequence::
 
   /* Zero the bitmap requests for our quarantined allocations */
 
-  /* Ensure all cores see the zeros */
+  /* Ensure all cores see the zeros; it's fine for our loads to move earlier */
   atomic_thread_fence(memory_order_release);
 
 ``caprevoke()`` is a synchronous call: it will not return until revocation
@@ -347,7 +347,7 @@ sequentially.  If we have just filled a ``filling`` segment of our
 quarantine, we may, rather than revoking now, merely *label* the segment
 structure with the current epoch and add it to the quarantine::
 
-  atomic_thread_fence(memory_order_release);
+  atomic_thread_fence(memory_order_acq_rel);
   filling->epoch_enq = cri->epoch_enqueue;
 
   /* append filling as the youngest quarantine node */
