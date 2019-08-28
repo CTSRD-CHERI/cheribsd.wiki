@@ -268,55 +268,55 @@ associated with only one allocator.
 Single-pass Revocation
 ======================
 
-Having filled out the bitmap "form" of requests for revocation, in the
-simplest setting, where only one form of ``caprevoke()`` is used, revocation
-itself could be performed by just calling ::
+Looking Up The Time
+-------------------
 
-  struct caprevoke_stats crst;
+Once, at allocator startup, a revocation-aware allocator should request a
+capability to some kernel-maintained counters::
 
-  caprevoke(CAPREVOKE_LAST_PASS|CAPREVOKE_IGNORE_START, 0, &crst);
+  volatile const struct caprevoke_info *cri;
 
-to do all the work.
+  int res = caprevoke_shadow(CAPREVOKE_SHADOW_INFO_STRUCT, NULL, (void **)&cri);
+  assert(res == 0);
 
-  .. warning::
-  
-     Importantly, this is only certain to suffice if no other forms of
-     ``caprevoke()`` calls are used (i.e., no other variants of the flag
-     word are given anywhere in the program)!  As will hopefully become
-     clear later, we are relying on there being no revocation in progress
-     when we make this call here.
+Performing Revocation
+---------------------
 
-``caprevoke()`` is a synchronous call: it will not return until revocation
-is finished.  Upon return, ``crst`` contains useful statistics about the
-work done and some "epoch" counters, to which we now turn our attention.
+Having filled out the bitmap "form" of requests for revocation, revocation
+itself may be performed by the following sequence::
 
-Safety Against Numbers
-----------------------
+  /* Ensure all cores see the ones in bitmap */
+  atomic_thread_fence(memory_order_release);
 
-If it is possible that multiple threads are engaged in revocation, we need
-to defend against the possibility that one was doing so while we were busy
-filling out the bitmap.  Without getting into the details of *why*, it is
-almost surely better to use this code fragment instead of the above in
-anything but test programs::
+  caprevoke_epoch start_epoch = cri->epoch_enqueue;
 
-  struct caprevoke_stats crst;
-  caprevoke_epoch_t start_epoch;
-
-  caprevoke(CAPREVOKE_LAST_PASS
-            | CAPREVOKE_IGNORE_START
-            | CAPREVOKE_NO_WAIT_OK,
-            0, &crst);
-
-  while(__builtin_expect(
-          !caprevoke_epoch_clears(crst->epoch_fini, start_epoch), 0)) {
+  while(!caprevoke_epoch_clears(cri->epoch_dequeue, start_epoch)) {
+    struct caprevoke_stats crst;
     caprevoke(CAPREVOKE_LAST_PASS, start_epoch, &crst);
   }
 
+  /* Zero the bitmap requests for our quarantined allocations */
+
+  /* Ensure all cores see the zeros */
+  atomic_thread_fence(memory_order_release);
+
+``caprevoke()`` is a synchronous call: it will not return until revocation
+is finished.  Upon return, ``crst`` contains useful statistics about the
+work done (if the kernel is compiled with ``CHERI_CAPREVOKE_STATS``).  The
+names of the fields within ``struct caprevoke_info`` may be mysterious,
+but will hopefully become clear in the next section.
+
+If it is possible that multiple threads are engaged in revocation, we need
+to defend against the possibility that one was doing so while we were busy
+filling out the bitmap, which is why we needed the memory fence: we had to
+ensure that our stores were visible to all CPU cores.
+
 In almost all cases, the first ``caprevoke`` is sufficient and the ``while``
-loop does not run its body.  However, if a revocation is now in progress or,
-as we will say later, "an epoch is open", the loop will walk the full
-``caprevoke`` state machine to the desired point, where we can be sure that
-everything we have just written to the bitmap form has been revoked.
+loop does not run its body more than once.  However, if a revocation is now
+in progress or, as we will say later, "an epoch is open", the loop will walk
+the full ``caprevoke`` state machine to the desired point, where we can be
+sure that everything we have just written to the bitmap form has been
+revoked.
 
 Segmented Quarantines
 =====================
@@ -343,77 +343,61 @@ call, all revocation had been done.  Epoch counters are a kind of lazy
 synchronization with other threads.
 
 To take advantage of epochs, we divide our quarantine into segments, filled
-sequentially.  If there are no existing segments of our quarantine and we
-have just filled one, we may call ::
+sequentially.  If we have just filled a ``filling`` segment of our
+quarantine, we may, rather than revoking now, merely *label* the segment
+structure with the current epoch and add it to the quarantine::
 
-  struct caprevoke_stats crst;
+  atomic_thread_fence(memory_order_release);
+  filling->epoch_enq = cri->epoch_enqueue;
 
-  caprevoke(CAPREVOKE_LAST_PASS|CAPREVOKE_IGNORE_START, 0, &crst);
+  /* append filling as the youngest quarantine node */
 
-as before to revoke everything in this segment and proceed as before.
-However, we can also invoke ::
+Because time has, presumably, elapsed whilest this segment was being filled,
+it makes seense to probe at the oldest quarantine segment(s) and assess
+their revocation status::
 
-  struct caprevoke_stats crst;
-
-  caprevoke(CAPREVOKE_NO_WAIT_OK
-             |CAPREVOKE_IGNORE_START
-             |CAPREVOKE_LAST_NO_EARLY,
-           0, &crst);
-
-(the precise meanings of the flags will be explained later; for now, just
-roll with it).  This **does not** do any revocation; instead, it merely
-reports the epochs in ``crst``.  We can now *label* the filled segment of
-our quarantine as having been fully staged by the reported
-``crst.epoch_init``.  On the other hand, suppose that there *are* existing
-segments in the quarantine, of which ``earliest_filled`` is the oldest, and
-``earliest_filled->epoch`` is the label it has been given; suppose further
-that we have just filled ``filling``.  We can then run ::
-
-  struct caprevoke_stats crst;
-
-  caprevoke(CAPREVOKE_LAST_PASS, earliest_filled->epoch, &crst);
-  filling->epoch = crst.epoch_init;
-
-to (try to) revoke the ``earliest_filled`` segment and label the just-filled
-one.  (Again, we are making some assumptions here about other
-``caprevoke()`` calls; so long as everyone uses this or the above
-epoch-fetching forms, this will, indeed, revoke all allocations within the
-``earliest_filled`` segment.)  We should then add ``filling`` to the queue
-and then pull segments that have certainly been revoked out of the queue,
-using the function ``caprevoke_epoch_clears()``::
-
-  filling->next = NULL;
-  last_filled->next = filling; /* last_filled might be earliest_filled */
-
-  while((earliest_filled != NULL) &&
-        caprevoke_epoch_clears(crst.epoch_fini, earliest_filled->epoch)) {
-
-    done = earliest_filled;
-    earliest_filled = earliest_filled->next;
+  while(caprevoke_clears(cri->epoch_dequeue, quarantine->oldest->epoch_enq)) {
+    done = quarantine->oldest;
+    quarantine->oldest = quarantine->oldest->next;
 
     /* de-quarantine all allocations in done; free done itself */
+
   }
 
-Pay careful attention to the use of ``epoch_init`` to label the now-filled
-segment and ``epoch_fini`` to do the comparison for removing segments.  You
-are welcome to treat ``caprevoke_epoch_clears()`` as a black box (and
-perhaps should; but see `So What Are Epochs, Anyway?`_ if you're curious.)
+  /*
+   * Ensure that all cores see the zeros written to the bitmap by
+   * dequarantining.  This may be fused into existing allocator
+   * serialization, if present.
+   */
+  atomic_thread_fence(memory_order_release);
 
-Because we did *not* set the ``CAPREVOKE_IGNORE_START`` flag and passed in
-the label of the earliest filled quarantine segment, this ``caprevoke()``
-call may not have had to do any revocation at all before it could return to
-us with all allocations quarantined in ``earliest_filled`` certainly done.
+Pay careful attention to the use of ``epoch_enqueue`` to label the
+now-filled segment and ``epoch_dequeue`` to do the comparison for removing
+segments.  You are welcome to treat ``caprevoke_epoch_clears()`` as a black
+box (and perhaps should; but see `So What Are Epochs, Anyway?`_ if you're
+curious.)
 
-If it did no work, then the subsequent loop will release ``earliest_filled``
-and perhaps no other segments of the quarantine.  If, on the other hand, it
-was necessary to do revocation, the loop will release all segments,
-``earliest_filled`` through ``filling``.
+At this point, the allocator should re-evaluate its quarntine policy: it is
+possible that the ``while`` loop did not run and so the quarantine has
+merely grown by the addition of ``filling``.  If it finds that it is over
+quota, then it should revoke the oldest segment it holds::
+
+  caprevoke_epoch start_epoch = quarantine->oldest->epoch_enq;
+  while(!caprevoke_epoch_clears(cri->epoch_dequeue, start_epoch)) {
+    struct caprevoke_stats crst;
+    caprevoke(CAPREVOKE_LAST_PASS, start_epoch, &crst);
+  }
+
+If invoked, this code fragment will, by its exit, ensure that some number,
+but not necessarily all, of segments of the quarantine are ready to be
+dequeued.  The dequeing loop above will certainly then run its body at least
+once.
 
 We now have a policy question!  It is advantageous to frequently know the
 label we should use for the contents of our quarantine, as that lets us
 maximize the work we can piggy-back off other revocations.  It's also
-advantageous to not ask too often, as asking involves a system call and
-interlocking within the revocation subsystem.
+advantageous to not ask too often, as there is overhead in the queue of
+segments.
 
 Epochs and MADV_QUARANTINE
 --------------------------
@@ -462,23 +446,15 @@ of opening and immediately closing, is a sensible one, but experimentation
 is merited.  In all cases, the loop exhibited above suffices to gate
 segments' being de-quarantined.
 
-When it is necessary to ensure that a segment is revoked, one may have to
-repeatedly invoke ``caprevoke()``::
-
-  struct caprevoke_stats crst;
-
-  do {
-    caprevoke(CAPREVOKE_LAST_PASS, earliest_filled->epoch, &crst);
-  } while(!epoch_clears(crst.epoch_fini, earliest_filled->epoch));
-
 We can, if we like, replace the earlier example of queueing of a full
-segment into quarantine with just about any operation we like.  An
-"opportunistic" approach is to just ask for the time, as we did above, with
-``CAPREVOKE_NO_WAIT_OK | CAPREVOKE_IGNORE_START | CAPREVOKE_LAST_NO_EARLY``.
-We can also "hurry along" an open revocation, but not open a new one, with
-``CAPREVOKE_NO_WAIT_OK | CAPREVOKE_ONLY_IF_OPEN | CAPREVOKE_LAST_PASS``,
-which will close an open revocation unless there is already a revoker doing
-work towards that end (though it may just be doing a "middle" pass).
+segment into quarantine with just about any operation we like.  The flags
+``CAPREVOKE_NO_WAIT_OK | CAPREVOKE_IGNORE_START | CAPREVOKE_LAST_NO_EARLY``
+will be essentially equivalent to the shared-state access above: no
+revocation will take place.  We can also "hurry along" an open revocation,
+but not open a new one, with ``CAPREVOKE_NO_WAIT_OK | CAPREVOKE_ONLY_IF_OPEN
+| CAPREVOKE_LAST_PASS``, which will close an open revocation unless there is
+already a revoker doing work towards that end (though it may just be doing a
+"middle" pass).
 
 Multi-pass and Epochs
 ---------------------
@@ -490,15 +466,15 @@ next open, &c.  ``caprevoke_epoch_clears()`` encapsulates the logic
 necessary to make sure that staging in an open epoch waits for the closing
 pass *after* the next opening pass.
 
-There is some relatively tricky interlocking logic in the kernel to ensure
-that userland gets useful answers.  If, in particular, an epoch is opening
-or closing at the time of entry to a ``caprevoke()`` call, ``epoch_init``
-will be reported assuming that these operations had already taken place.
-``epoch_fini`` may thus be less than ``epoch_init`` if the ``caprevoke()``
-call does not fully interlock with any existing revokers, as it might not
-when a sufficient epoch is specified (i.e., ``CAPREVOKE_IGNORE_START`` is
-*not* set) or ``CAPREVOKE_NO_WAIT_OK``, whose purpose is exactly this, is
-given.
+.. There is some relatively tricky interlocking logic in the kernel to ensure
+.. that userland gets useful answers.  If, in particular, an epoch is opening
+.. or closing at the time of entry to a ``caprevoke()`` call, ``epoch_init``
+.. will be reported assuming that these operations had already taken place.
+.. ``epoch_fini`` may thus be less than ``epoch_init`` if the ``caprevoke()``
+.. call does not fully interlock with any existing revokers, as it might not
+.. when a sufficient epoch is specified (i.e., ``CAPREVOKE_IGNORE_START`` is
+.. *not* set) or ``CAPREVOKE_NO_WAIT_OK``, whose purpose is exactly this, is
+.. given.
 
 Multi-pass and MADV_QUARANTINE
 ------------------------------
@@ -515,21 +491,14 @@ So What Are Epochs, Anyway?
 Epochs, like time in general in multi-threaded systems, are complicated
 things.  An epoch identifier refers to a point in time, or, more properly,
 in the partial order of memory transactions, prior to which some thing(s)
-certainly had taken place.  The intended use of ``struct caprevoke_stats``
-``epoch_init`` and ``epoch_fini`` are:
+certainly had taken place.  The intended use of ``struct caprevoke_info``
+``epoch_enqueue`` and ``epoch_dequeue`` are:
 
-* ``epoch_init`` is the observed, synchronized time when the call began,
-* ``epoch_fini`` is the same clock but at the end of the call.
+* ``epoch_enqueue`` is the latest epoch guaranteed to be before all reads
+  of the current or next revocation.
 
-That's all well and good, but more importantly:
-
-* ``epoch_fini`` tells us which epoch's beginning all program-order
-  observations after the call certainly happen after.
-
-* ``epoch_init`` tells us which epoch's beginning we *are allowed to treat*
-  as happening after all program events prior to the call certainly happend
-  before.  It is not necessarily actually true that the epoch began after
-  these events.
+* ``epoch_dequeue`` is the earliest epoch guaranteed to be after all past
+  revocations.
 
 The sole comparator we care about is ``caprevoke_epoch_clears(now, then)``.
 This is true if the epoch value ``now`` releases all staged revocation
@@ -621,18 +590,3 @@ particular, there are a series of ``CAPREVOKE_JUST_*`` flags that will cause
 other callers of ``caprevoke()``.  While most of these are useful only to
 test various aspects of the implementation, one has proven tempting to use
 with general revocation and deserves special attention.
-
-``CAPREVOKE_JUST_THE_TIME`` performs a **non-interlocked** read of the epoch
-counter value and returns this as ``epoch_fini``.  This value is as useful
-as any other reported ``epoch_fini``: certainly the beginning of the denoted
-epoch is in the observable past.  There are no cases in which the revoker
-implementation advances the globally-visible clock only to revert it later.
-However, this value **must not** be treated as an ``epoch_init`` value and
-used to label segments of quarantine.  The flip-side of the revoker not
-advancing the clock prematurely is that it does not advance the clock until
-the *end* of an opening or closing pass of a revocation, and so the value
-reported by ``CAPREVOKE_JUST_THE_TIME`` may be lagged.  The ``epoch_init``
-value reported without any ``CAPREVOKE_JUST_*`` flags takes this into
-consideration by interlocking to observe whether a pass is now in progress.
-We are not, presently, aware of any situation that materially benefits from
-``CAPREVOKE_JUST_THE_TIME`` save, perhaps, diagnostic printout.
