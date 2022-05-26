@@ -41,7 +41,7 @@ You will see something like this
 
 ```
 sudo gpart create -s GPT ada1
-sudo gpart add -t freebsd-boot -s 1G ada1
+sudo gpart add -t efi -s 1G ada1
 sudo gpart add -t freebsd-ufs -s 1862G ada1
 sudo gpart add -t freebsd-ufs ada1
 ```
