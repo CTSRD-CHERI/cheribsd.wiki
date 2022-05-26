@@ -1,4 +1,4 @@
-## How to add a partition to your morello disk.
+## How to split your morello disk into multiple partitions.
 
 This describes on how to add a partition to your disk when your FS already takes entire disk, but space is available.
 
