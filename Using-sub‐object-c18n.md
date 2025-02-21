@@ -4,7 +4,7 @@ This is a temporary document detailing how to use sub-object c18n.  Eventually s
 
 ## Update to a recent `dev`
 
-The first step on an existing Morello box is to ensure you are running a recent `dev` (at least d47e9687d99a825f88a41b74f205eab88cbd9449) with a matching kernel and world.
+The first step on an existing Morello box is to ensure you are running a recent `dev` (at least 6059700d7fb0774019e0ac05a0890527e02072cb) with a matching kernel and world.
 
 ## Install a c18n toolchain
 
