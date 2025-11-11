@@ -69,5 +69,5 @@ If there is a ZFS change, mirror it to subrepo-openzfs:
 
 - git show --diff-merges=1 | patch -p4 -d sys/contrib/subrepo-openzfs/
 
-If there is a ZFS import, follow notes in notes.zfs to update
+If there is a ZFS import, follow notes in [[Merging-from-OpenZFS]] to update
 CTRSD-CHERI/zfs.git and import it via subrepo
