@@ -4,3 +4,4 @@
 * With CHERI VM Support enabled, verify it can boot and install the same image
 * Run through the Hello World example in the Getting Started guide
 * Install and launch the latest CHERI Chromium from https://github.com/CTSRD-CHERI/chromium/releases and verify it works as expected
+* cheribsd-update from a clean install of the previous release
